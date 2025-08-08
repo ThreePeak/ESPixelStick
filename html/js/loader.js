@@ -102,16 +102,19 @@ async function WaitForLoadDone()
 
 async function main()
 {
-    await loadCss("css/bootstrap.css", "bootstrapStyles");
-    await loadCss("css/style.css", "genericStyles");
-    await loadCss("css/dropzone.css", "dropzone_styles");
+    await Promise.all([
+        loadCss("css/bootstrap.css", "bootstrapStyles"),
+        loadCss("css/style.css", "genericStyles"),
+    ]);
 
     await loadScript("js/jquery-3.7.1.js");
-    await loadScript("js/bootstrap.js");
-    await loadScript("js/jqColorPicker.js");
-    await loadScript("js/jquery.cookie.js");
-    await loadScript("js/dropzone.js");
-    await loadScript("js/FileSaver.js");
+    await Promise.all([
+        loadScript("js/bootstrap.js"),
+        loadScript("js/jquery.cookie.js"),
+    ]);
+
+    // Defer heavy/optional libs: Dropzone, FileSaver, jqColorPicker
+    // They will be loaded on demand from script.js when needed
     await loadScript("js/script.js");
 } // main
 

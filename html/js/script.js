@@ -136,6 +136,106 @@ $.fn.modal.Constructor.DEFAULTS.keyboard = false;
 // jQuery doc ready
 $(function ()
 {
+    // Utility loaders (only used here to lazy-load heavy libs)
+    async function loadScriptOnDemand(src) {
+        return new Promise((resolve, reject) => {
+            if (document.querySelector('script[src="' + src + '"]')) return resolve();
+            const s = document.createElement('script');
+            s.src = src;
+            s.async = true;
+            s.onload = () => resolve();
+            s.onerror = () => reject(new Error('Failed to load ' + src));
+            document.head.appendChild(s);
+        });
+    }
+    async function loadCssOnDemand(href, id) {
+        return new Promise((resolve, reject) => {
+            if (id && document.getElementById(id)) return resolve();
+            if (document.querySelector('link[href="' + href + '"]')) return resolve();
+            const l = document.createElement('link');
+            if (id) l.id = id;
+            l.rel = 'stylesheet';
+            l.href = href;
+            l.onload = () => resolve();
+            l.onerror = () => reject(new Error('Failed to load ' + href));
+            document.head.appendChild(l);
+        });
+    }
+
+    async function ensureFileManagementDepsLoaded() {
+        await Promise.all([
+            loadCssOnDemand('css/dropzone.css', 'dropzone_styles')
+        ]);
+        await Promise.all([
+            loadScriptOnDemand('js/dropzone.js'),
+            loadScriptOnDemand('js/FileSaver.js')
+        ]);
+    }
+
+    function initializeDropzoneIfNeeded() {
+        if (window.Dropzone && document.querySelector('#filemanagementupload') && !document.querySelector('#filemanagementupload').classList.contains('dz-clickable')) {
+            let finalUrl = 'upload';
+            const uploader = new Dropzone('#filemanagementupload',
+                {
+                    url: finalUrl,
+                    paramName: 'file',
+                    maxFilesize: 1000,
+                    maxFiles: 1,
+                    parallelUploads: 1,
+                    clickable: true,
+                    uploadMultiple: false,
+                    createImageThumbnails: false,
+                    dictDefaultMessage: 'Drag an image here to upload, or click to select one',
+                    acceptedFiles: '.fseq,.pl,.zip,.xlz',
+                    timeout: 99999999,
+                    init: function ()
+                    {
+                        this.on('success', function (file) {
+                            Dropzone.forElement('#filemanagementupload').removeAllFiles(true)
+                            RequestListOfFiles();
+                        });
+                        this.on('complete', function (file) {
+                            $('#fseqprogress_fg').addClass('hidden');
+                            let extensionPosition = file.name.lastIndexOf('.')
+                            if(extensionPosition !== -1) {
+                                let extension = file.name.toLowerCase().slice(extensionPosition + 1);
+                                if(("zip" === extension) || ("xlz" === extension)) {
+                                    let RebootNow = confirm("Downloaded a zip file. Unzip requires a reboot.\nClick 'OK' to Reboot NOW.");
+                                    if(RebootNow) { reboot(); }
+                                }
+                            }
+                        });
+                        this.on('addedfile', function (file) {
+                            FseqFileTransferStartTime = new Date();
+                        });
+                        this.on('uploadprogress', function (file, percentProgress, bytesSent) {
+                            $('#fseqprogress_fg').removeClass('hidden');
+                            $('#fseqprogressbytes').html(bytesSent);
+                            let now = new Date().getTime();
+                            let DeltaTime = (now - FseqFileTransferStartTime.getTime()) / 1000;
+                            let rate = Math.floor((bytesSent / DeltaTime) / 1000);
+                            $('#fseqprogressrate').html(rate + 'KBps');
+                        });
+                        this.on('error', function (file, msg) {
+                            alert("Failed uploading '" + file.name + "'\nError: '" + msg + "'");
+                        });
+                        this.on('sending', function (file, xhrObject) {
+                            xhrObject.addEventListener('error', function (event) {
+                                alert('File Transfer Error: ' + event.type);
+                            });
+                            xhrObject.addEventListener('abort', function (event) {
+                                alert('File Transfer Error: ' + event.type);
+                            });
+                        });
+                        this.on('queuecomplete', function () {
+                            console.log('queuecomplete');
+                        });
+                    },
+                });
+            $("#filemanagementupload").addClass("dropzone");
+        }
+    }
+
     $.ajaxQueue = function(ajaxOpts)
     {
         // hold the original complete function
@@ -174,6 +274,11 @@ $(function ()
         $('#navbar').removeClass('in').attr('aria-expanded', 'false');
         $('.navbar-toggle').attr('aria-expanded', 'false');
 
+        // If File Management tab is shown, lazy-load Dropzone and init
+        if ($($(this))[0].hash === '#filemanagement') {
+            ensureFileManagementDepsLoaded().then(initializeDropzoneIfNeeded).catch((e) => console.error(e));
+        }
+
         // Firmware selection and upload
         $('#efu').on("change" ,function ()
         {
@@ -200,14 +305,7 @@ $(function ()
 
             function completeHandler(event) {
                 console.log("Transfer Complete");
-                // console.debug("event: '" + event + "'");
-                // console.debug("event.target.response: '" + event.target.response + "'");
-                // console.debug("event.target.responseText: '" + event.target.responseText + "'");
-                // console.debug("event.target.status : '" + event.target.status + "'");
-                // console.debug("event.target.statusText : '" + event.target.statusText + "'");
-
-                // _("status").innerHTML = event.target.responseText;
-                _("EfuProgressBar").value = 0; //will clear progress bar after successful upload
+                _("EfuProgressBar").value = 0; 
                 $("#EfuProgressBar").addClass("hidden");
 
                 if(event.target.status === 200)
@@ -235,6 +333,15 @@ $(function ()
             }
         });
     }));
+
+    // Autoload tab based on URL hash (initialize file mgmt if needed)
+    let hash = window.location.hash;
+    if (hash && $('ul.navbar-nav li a[href="' + hash + '"]').length) {
+        $('ul.navbar-nav li a[href="' + hash + '"]').click();
+    }
+    if (hash === '#filemanagement') {
+        ensureFileManagementDepsLoaded().then(initializeDropzoneIfNeeded).catch((e) => console.error(e));
+    }
 
     // DHCP field toggles
     $('#wifi #dhcp').on("change", (function () {
@@ -293,12 +400,16 @@ $(function ()
     }
 
     //TODO: This should pull a configuration from the stick and not the web interface as web data could be invalid
-    $('#backupconfig').on("click", (function () {
+    $('#backupconfig').on("click", (async function () {
 
         let TotalConfig = JSON.stringify({ 'system': System_Config, 'input': Input_Config, 'output': Output_Config });
 
         let blob = new Blob([TotalConfig], { type: "text/json;charset=utf-8" });
         let FileName = System_Config.device.id.replace(".", "-").replace(" ", "-").replace(",", "-") + "-" + AdminInfo.flashchipid;
+        // ensure FileSaver is available
+        if (typeof saveAs === 'undefined') {
+            try { await loadScriptOnDemand('js/FileSaver.js'); } catch (e) { console.error(e); }
+        }
         saveAs(blob, FileName + ".json"); // Filesaver.js
     }));
 
@@ -330,127 +441,7 @@ $(function ()
         $('#AdvancedOptions').prop("checked", $.cookie('advancedMode') === "false" ? false : true);
     }
 
-    let finalUrl = "upload";
-    // console.log(finalUrl);
-    const uploader = new Dropzone('#filemanagementupload',
-        {
-            url: finalUrl,
-            paramName: 'file',
-            maxFilesize: 1000, // MB
-            maxFiles: 1,
-            parallelUploads: 1,
-            clickable: true,
-            uploadMultiple: false,
-            createImageThumbnails: false,
-            dictDefaultMessage: 'Drag an image here to upload, or click to select one',
-            acceptedFiles: '.fseq,.pl,.zip,.xlz',
-            timeout: 99999999, /*milliseconds = 27 days*/
-            init: function ()
-            {
-                this.on('success', function (file) {
-                    // console.log("Success");
-                    // console.log("File: " + file.name);
-                    Dropzone.forElement('#filemanagementupload').removeAllFiles(true)
-                    RequestListOfFiles();
-                });
-
-                this.on('complete', function (file) {
-                    // console.log("complete");
-                    // console.log("File: " + file.name);
-                    $('#fseqprogress_fg').addClass("hidden");
-                    let extensionPosition = file.name.lastIndexOf(".");
-                    if(extensionPosition !== -1)
-                    {
-                        let extension = file.name.toLowerCase().slice(extensionPosition + 1);
-                        if(("zip" === extension) || ("xlz" === extension))
-                        {
-                            let RebootNow = confirm("Downloaded a zip file. Unzip requires a reboot.\nClick 'OK' to Reboot NOW.");
-                            if(RebootNow)
-                            {
-                                reboot();
-                            }
-                        }
-                    }
-                    // let DeltaTime = (new Date().getTime() - FseqFileTransferStartTime.getTime()) / 1000;
-                    // let rate = Math.floor((file.size / DeltaTime) / 1000);
-                    // console.debug("Final Transfer Rate: " + rate + "KBps");
-                });
-
-                this.on('addedfile', function (file) {
-                    // console.log("addedfile");
-                    // console.log("File: " + file.name);
-                    FseqFileTransferStartTime = new Date();
-                });
-
-                this.on('uploadprogress', function (file, percentProgress, bytesSent) {
-                    // console.log("percentProgress: " + percentProgress);
-                    // console.log("bytesSent: " + bytesSent);
-                    $('#fseqprogress_fg').removeClass("hidden");
-                    $('#fseqprogressbytes').html(bytesSent);
-
-                    let now = new Date().getTime();
-                    let DeltaTime = (now - FseqFileTransferStartTime.getTime()) / 1000;
-                    let rate = Math.floor((bytesSent / DeltaTime) / 1000);
-                    $('#fseqprogressrate').html(rate + "KBps");
-                });
-
-                this.on('error', function (file, msg) {
-                    // console.log("error");
-                    // console.log("File: " + file.name);
-                    // console.log("msg: " + msg);
-                    alert("Failed uploading '" + file.name + "'\nError: '" + msg + "'");
-                });
-
-                this.on('sending', function (file, xhrObject)
-                {
-                    // console.log("sending");
-                    // console.log("File: " + file.name);
-                    // console.log("resp: " + xhrObject);
-
-                    xhrObject.addEventListener("error", function (event)
-                    {
-                        // console.error("TCP Error: " + event.type);
-                        alert("File Transfer Error: " + event.type);
-                    });
-
-                    xhrObject.addEventListener("abort", function (event)
-                    {
-                        // console.error("TCP Abort: " + event.type);
-                        alert("File Transfer Error: " + event.type);
-                    });
-                });
-
-                this.on('queuecomplete', function () {
-                    console.log("queuecomplete");
-                });
-            },
-        });
-
-    $("#filemanagementupload").addClass("dropzone");
-
-    $('#FileDeleteButton').on("click", (function () {
-        RequestFileDeletion();
-    }));
-    /*
-        $('#FileUploadButton').on("click", (function () {
-            RequestFileUpload();
-        }));
-    */
-    // Autoload tab based on URL hash
-    let hash = window.location.hash;
-    hash && $('ul.navbar-nav li a[href="' + hash + '"]').click();
-
-    // Halt server health check if document is not visible
-    document.addEventListener("visibilitychange", function () {
-        if (document.hidden) {
-            DocumentIsHidden = true;
-        } else {
-            DocumentIsHidden = false;
-            SetServerTime();
-        }
-    });
-
-// lets get started
+    // lets get started
     RequestConfigFile("admininfo.json");
     RequestConfigFile("config.json");
     RequestConfigFile("output_config.json");
