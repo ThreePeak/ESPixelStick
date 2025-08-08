@@ -11,6 +11,8 @@ import { deleteAsync } from "del";
 import markdown from "gulp-markdown-github-style";
 import rename from "gulp-rename";
 import using from "gulp-using";
+import imagemin, {gifsicle, mozjpeg, optipng, svgo} from "gulp-imagemin";
+import purgecss from "gulp-purgecss";
 
 /* HTML Task */
 gulp.task("html", function () {
@@ -33,10 +35,28 @@ gulp.task("html", function () {
 /* CSS Task */
 gulp.task("css", function () {
   return gulp
-    .src(["html/css/*.css"])
+    .src(["html/css/*.css"]) // bootstrap.css and style.css
     .pipe(plumber())
     .pipe(using())
-    /* .pipe(concat("esps.css")) */
+    .pipe(
+      purgecss({
+        content: ["html/**/*.html", "html/js/**/*.js"],
+        safelist: {
+          standard: [
+            /^(?:(?:col|row|container)(?:-.+)*)$/,
+            /^(?:navbar|navbar-.*|icon-bar|collapse|in|active)$/,
+            /^(?:btn|btn-.*|hidden|show)$/,
+            /^(?:form|form-.*|control-label|form-control|help-block)$/,
+            /^(?:alert|alert-.*)$/,
+            /^(?:modal|modal-.*|fade)$/,
+            /^(?:progress|progress-.*)$/,
+            /^(?:table|table-.*)$/,
+            /^(?:dropdown|open)$/,
+            /^(?:pull-.*)$/
+          ]
+        }
+      })
+    )
     .pipe(cleancss())
     .pipe(gzip())
     .pipe(gulp.dest("data/www/css"));
@@ -44,7 +64,7 @@ gulp.task("css", function () {
 
 gulp.task("js", function () {
   return gulp
-    .src(["html/js/*.js"])
+    .src(["html/js/*.js", "!html/js/jqColorPicker.js"]) // exclude unused
     .pipe(plumber())
     .pipe(using())
     /* .pipe(terser({ toplevel: false, keep_fnames: true })) /* comment out this line to debug the script file */
@@ -83,9 +103,22 @@ gulp.task("json", function () {
 /* Image Task */
 gulp.task("image", function () {
   return gulp
-    .src(["html/**/*.png", "html/**/*.ico"])
+    .src(["html/**/*.{png,ico,svg,jpg,jpeg,gif}"])
     .pipe(using())
     .pipe(plumber())
+    .pipe(
+      imagemin([
+        gifsicle({ interlaced: true }),
+        mozjpeg({ quality: 78, progressive: true }),
+        optipng({ optimizationLevel: 5 }),
+        svgo({
+          plugins: [
+            { name: "removeViewBox", active: false },
+            { name: "cleanupIDs", active: true },
+          ],
+        }),
+      ])
+    )
     .pipe(gulp.dest("data/www"));
 });
 

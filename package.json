@@ -2,10 +2,11 @@
   "name": "espixelstick",
   "version": "1.0.0",
   "description": "Gulp based build system for ESPixelStick web files",
-  "main": "gulpfile.mjs",
-  "type": "module",
+  "main": "gulpfile.cjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "gulp --gulpfile gulpfile.cjs",
+    "clean": "gulp clean",
+    "watch": "gulp watch"
   },
   "repository": {
     "type": "git",
@@ -29,6 +30,8 @@
     "gulp-plumber": "^1.2.1",
     "gulp-rename": "^2.0.0",
     "gulp-terser": "^2.1.0",
-    "gulp-using": "^0.1.1"
+    "gulp-using": "^0.1.1",
+    "gulp-imagemin": "^9.0.0",
+    "gulp-purgecss": "^5.0.0"
   }
 }
